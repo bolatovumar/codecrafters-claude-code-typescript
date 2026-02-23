@@ -86,8 +86,8 @@ async function main() {
 
   // console.log("Response: ", JSON.stringify(response, null, 2));
 
-  response.choices.forEach((choice, index) => {
-    choice.message.tool_calls?.forEach((toolCall) => {
+  response.choices.forEach(({ message }, index) => {
+    message.tool_calls?.forEach((toolCall) => {
       // console.log(`Tool call ${index + 1}:`);
       // console.log(`Tool ID: ${toolCall.id}`);
       // console.log(`Tool type: ` + toolCall.type);
@@ -100,6 +100,8 @@ async function main() {
           console.log("Unknown tool type");
       }
     });
+
+    console.log(message.content);
   });
 }
 
