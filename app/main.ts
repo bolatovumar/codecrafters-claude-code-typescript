@@ -2,6 +2,8 @@ import OpenAI from "openai";
 import type {
   ChatCompletionFunctionTool,
   ChatCompletionMessageFunctionToolCall,
+  ChatCompletionMessageParam,
+  ChatCompletionMessageToolCall,
 } from "openai/resources/chat/completions";
 import type { FunctionDefinition } from "openai/resources/shared";
 import fs from "fs";
@@ -36,7 +38,9 @@ const readTool = createFunctionTool({
   },
 });
 
-function handleFunctionTool(toolCall: ChatCompletionMessageFunctionToolCall) {
+async function handleFunctionTool(
+  toolCall: ChatCompletionMessageFunctionToolCall,
+) {
   const { name, arguments: rawArguments } = toolCall.function;
   const fnArgs = JSON.parse(rawArguments);
 
@@ -44,14 +48,23 @@ function handleFunctionTool(toolCall: ChatCompletionMessageFunctionToolCall) {
     case supportedTools.Read:
       const { file_path: filePath } = fnArgs as { file_path: string };
       try {
-        const content = fs.readFileSync(filePath, "utf-8");
-        console.log(content);
+        return fs.readFileSync(filePath, "utf-8");
       } catch (error) {
         console.error(`Error reading file ${filePath}:`, error);
+        throw error;
       }
       break;
     default:
-      console.log("Unsupported tool function: " + name);
+      throw new Error(`Unsupported tool: ${name}`);
+  }
+}
+
+async function handleToolCall(toolCall: ChatCompletionMessageToolCall) {
+  switch (toolCall.type) {
+    case "function":
+      return handleFunctionTool(toolCall);
+    default:
+      throw new Error(`Unsupported tool type: ${toolCall.type}`);
   }
 }
 
@@ -73,36 +86,43 @@ async function main() {
     baseURL: baseURL,
   });
 
-  const response = await client.chat.completions.create({
-    model: "anthropic/claude-haiku-4.5",
-    messages: [{ role: "user", content: prompt }],
-    tools: [readTool],
-    max_completion_tokens: 100,
-  });
+  const messages: ChatCompletionMessageParam[] = [
+    { role: "user", content: prompt },
+  ];
 
-  if (!response.choices || response.choices.length === 0) {
-    throw new Error("no choices in response");
-  }
-
-  // console.log("Response: ", JSON.stringify(response, null, 2));
-
-  response.choices.forEach(({ message }, index) => {
-    message.tool_calls?.forEach((toolCall) => {
-      // console.log(`Tool call ${index + 1}:`);
-      // console.log(`Tool ID: ${toolCall.id}`);
-      // console.log(`Tool type: ` + toolCall.type);
-
-      switch (toolCall.type) {
-        case "function":
-          handleFunctionTool(toolCall);
-          break;
-        default:
-          console.log("Unknown tool type");
-      }
+  // Start the agent loop
+  while (true) {
+    const response = await client.chat.completions.create({
+      model: "anthropic/claude-haiku-4.5",
+      messages: messages,
+      tools: [readTool],
+      // max_completion_tokens: 100,
     });
 
-    console.log(message.content);
-  });
+    if (!response.choices || response.choices.length === 0) {
+      throw new Error("no choices in response");
+    }
+
+    // console.log("Response: ", JSON.stringify(response, null, 2));
+
+    const message = response.choices[0].message;
+    if (message.tool_calls) {
+      const toolResults = message.tool_calls.map(handleToolCall);
+      for (let i = 0; i < message.tool_calls.length; i++) {
+        const toolCall = message.tool_calls[i];
+        const toolResult = await toolResults[i];
+        messages.push({
+          role: "tool",
+          content: toolResult,
+          tool_call_id: toolCall.id,
+        });
+      }
+    } else {
+      console.log(message.content);
+      // Agent has finished, end the loop
+      break;
+    }
+  }
 }
 
 main();
