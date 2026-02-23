@@ -92,6 +92,8 @@ async function main() {
 
   // Start the agent loop
   while (true) {
+    // console.log("Sending messages: ", JSON.stringify(messages, null, 2));
+
     const response = await client.chat.completions.create({
       model: "anthropic/claude-haiku-4.5",
       messages: messages,
@@ -106,6 +108,7 @@ async function main() {
     // console.log("Response: ", JSON.stringify(response, null, 2));
 
     const message = response.choices[0].message;
+    messages.push(message);
     if (message.tool_calls) {
       const toolResults = message.tool_calls.map(handleToolCall);
       for (let i = 0; i < message.tool_calls.length; i++) {
