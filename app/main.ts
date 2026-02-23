@@ -1,4 +1,23 @@
 import OpenAI from "openai";
+import type { ChatCompletionFunctionTool } from "openai/resources/chat/completions";
+
+const readTool: ChatCompletionFunctionTool = {
+  type: "function",
+  function: {
+    name: "Read",
+    description: "Read and return the contents of a file",
+    parameters: {
+      type: "object",
+      properties: {
+        file_path: {
+          type: "string",
+          description: "The path to the file to read",
+        },
+      },
+      required: ["file_path"],
+    },
+  },
+};
 
 async function main() {
   const [, , flag, prompt] = process.argv;
@@ -21,6 +40,7 @@ async function main() {
   const response = await client.chat.completions.create({
     model: "anthropic/claude-haiku-4.5",
     messages: [{ role: "user", content: prompt }],
+    tools: [readTool],
   });
 
   if (!response.choices || response.choices.length === 0) {
