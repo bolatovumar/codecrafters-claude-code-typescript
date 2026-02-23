@@ -7,10 +7,12 @@ import type {
 } from "openai/resources/chat/completions";
 import type { FunctionDefinition } from "openai/resources/shared";
 import fs from "fs";
+import { execSync } from "child_process";
 
 const supportedTools = Object.freeze({
   Read: "Read",
   Write: "Write",
+  Bash: "Bash",
 });
 
 type SupportedTools = (typeof supportedTools)[keyof typeof supportedTools];
@@ -58,13 +60,36 @@ const writeTool = createFunctionTool({
   },
 });
 
+const bashTool = createFunctionTool({
+  name: supportedTools.Bash,
+  description: "Execute a shell command",
+  parameters: {
+    type: "object",
+    required: ["command"],
+    properties: {
+      command: {
+        type: "string",
+        description: "The command to execute",
+      },
+    },
+  },
+});
+
+function errorToString(error: unknown): string {
+  if (error instanceof Error) {
+    return error.message;
+  }
+  return String(error);
+}
+
 async function handleFunctionTool(
   toolCall: ChatCompletionMessageFunctionToolCall,
 ) {
   const { name, arguments: rawArguments } = toolCall.function;
   const fnArgs = JSON.parse(rawArguments);
+  const typedName = name as SupportedTools;
 
-  switch (name as SupportedTools) {
+  switch (typedName) {
     case supportedTools.Read:
       const { file_path: filePath } = fnArgs as { file_path: string };
       try {
@@ -86,8 +111,18 @@ async function handleFunctionTool(
         console.error(`Error writing to file ${writeFilePath}:`, error);
         throw error;
       }
+    case supportedTools.Bash:
+      const { command } = fnArgs as { command: string };
+      try {
+        return execSync(command, { encoding: "utf-8" });
+      } catch (error) {
+        console.error(`Error executing command "${command}":`, error);
+
+        throw error;
+      }
     default:
-      throw new Error(`Unsupported tool: ${name}`);
+      const exhaustiveCheck: never = typedName;
+      throw new Error(`Unhandled tool case: ${exhaustiveCheck}`);
   }
 }
 
@@ -129,7 +164,7 @@ async function main() {
     const response = await client.chat.completions.create({
       model: "anthropic/claude-haiku-4.5",
       messages: messages,
-      tools: [readTool, writeTool],
+      tools: [readTool, writeTool, bashTool],
       // max_completion_tokens: 1000,
     });
 
