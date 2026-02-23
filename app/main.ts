@@ -10,6 +10,7 @@ import fs from "fs";
 
 const supportedTools = Object.freeze({
   Read: "Read",
+  Write: "Write",
 });
 
 type SupportedTools = (typeof supportedTools)[keyof typeof supportedTools];
@@ -38,6 +39,25 @@ const readTool = createFunctionTool({
   },
 });
 
+const writeTool = createFunctionTool({
+  name: supportedTools.Write,
+  description: "Write content to a file",
+  parameters: {
+    type: "object",
+    required: ["file_path", "content"],
+    properties: {
+      file_path: {
+        type: "string",
+        description: "The path of the file to write to",
+      },
+      content: {
+        type: "string",
+        description: "The content to write to the file",
+      },
+    },
+  },
+});
+
 async function handleFunctionTool(
   toolCall: ChatCompletionMessageFunctionToolCall,
 ) {
@@ -53,7 +73,19 @@ async function handleFunctionTool(
         console.error(`Error reading file ${filePath}:`, error);
         throw error;
       }
-      break;
+    case supportedTools.Write:
+      const { file_path: writeFilePath, content } = fnArgs as {
+        file_path: string;
+        content: string;
+      };
+      try {
+        fs.writeFileSync(writeFilePath, content, "utf-8");
+
+        return content;
+      } catch (error) {
+        console.error(`Error writing to file ${writeFilePath}:`, error);
+        throw error;
+      }
     default:
       throw new Error(`Unsupported tool: ${name}`);
   }
@@ -97,8 +129,8 @@ async function main() {
     const response = await client.chat.completions.create({
       model: "anthropic/claude-haiku-4.5",
       messages: messages,
-      tools: [readTool],
-      // max_completion_tokens: 100,
+      tools: [readTool, writeTool],
+      // max_completion_tokens: 1000,
     });
 
     if (!response.choices || response.choices.length === 0) {
